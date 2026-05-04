@@ -1,4 +1,8 @@
 <?php
+// Desactivamos la salida de errores hacia la pantalla para evitar que rompan el PDF
+error_reporting(0);
+ini_set('display_errors', 0);
+
 require_once "../includes/conexion.php"; 
 require_once dirname(__DIR__) . '/lib/phpqrcode/qrlib.php';
 require_once dirname(__DIR__) . '/lib/fpdf/fpdf.php';
@@ -6,14 +10,14 @@ require_once dirname(__DIR__) . '/lib/fpdf/fpdf.php';
 $conexion = new Conexion();
 $conn = $conexion->conectar();
 
+// 1. Validamos el ID que viene por la URL
 if (!isset($_GET['id'])) {
     die("ID no válido");
 }
 
-$id_real = $_GET['id']; // El ID completo para la base de datos y el QR
+$id_real = $_GET['id']; // Usaremos $id_real en todo el documento
 
-// 1. Buscar datos
-
+// 2. Buscar datos en la BD
 $stmt = $conn->prepare("SELECT * FROM certificados WHERE id_cert = ?");
 $stmt->bind_param("s", $id_real);
 $stmt->execute();
@@ -25,42 +29,34 @@ if ($result->num_rows !== 1) {
 
 $cert = $result->fetch_assoc();
 
-// 2. Lógica de Seguridad: Ofuscación del ID para la vista impresa
-
-// Ejemplo: De UNH-2026-AB8FA6 a UXX-XXXX-XXA6
-
+// 3. Lógica de Seguridad: Ofuscación para la vista impresa
+// Ejemplo: De CERT-2026-003 a CXX-XXXX-XX03
 $id_visual = substr($id_real, 0, 1) . "XX-XXXX-XX" . substr($id_real, -2);
 
-// 3. Definir el link (REAL) y la ruta del archivo QR
-
-$link = BASE_URL . "public/verificar.php?id=" . $id_real;
+// 4. Definir el link (con urlencode para proteger los espacios/hora)
+$link = BASE_URL . "public/verificar.php?id=" . urlencode($id_real);
 $qrDir = "../qr/";
 
 if (!file_exists($qrDir)) {
     mkdir($qrDir, 0777, true);
 }
 
-$qrFile = $qrDir . $id_real . ".png";
+$qrFile = $qrDir . md5($id_real) . ".png";
 
-// 4. Generar el QR físicamente
-
+// 5. Generar el QR
 QRcode::png($link, $qrFile, QR_ECLEVEL_L, 5);
 
-// 5. Crear el PDF (Reverso Minimalista)
-
+// 6. Crear el PDF (Reverso)
 $pdf = new FPDF('L', 'mm', 'A4');
 $pdf->AddPage();
 
-// Título técnico
-
+// Título
 $pdf->SetY(80);
 $pdf->SetFont('Arial', 'B', 14);
 $pdf->Cell(0, 10, utf8_decode('VERIFICACIÓN ELECTRÓNICA'), 0, 1, 'C');
 
-// INSERTAR QR (Usa el archivo físico generado)
-
+// Insertar imagen QR
 $pdf->Image($qrFile, 123, 95, 50, 50); 
-
 
 // Instrucciones
 $pdf->SetY(150);
@@ -68,13 +64,10 @@ $pdf->SetFont('Arial', '', 11);
 $pdf->SetTextColor(100, 100, 100);
 $pdf->MultiCell(0, 7, utf8_decode("Este documento cuenta con una firma digital verificable.\nPara validar su autenticidad, escanee el código QR."), 0, 'C');
 
-// ID de respaldo OFUSCADO (Protección contra falsificaciones visuales)
-
+// ID Ofuscado - CORREGIDO: Usamos $id_visual
 $pdf->Ln(5);
-
 $pdf->SetFont('Arial', 'B', 10);
-// Usamos utf8_decode para evitar el error de "VerificaciÃ³n"
-
 $pdf->Cell(0, 10, utf8_decode('ID de Verificación: ') . $id_visual, 0, 0, 'C');
 
-$pdf->Output("I", "Reverso_Certificado_" . $id_real . ".pdf");
+// Salida del PDF - CORREGIDO: Usamos $id_real para el nombre del archivo descargado
+$pdf->Output("I", "Reverso_Certificado_" . md5($id_real) . ".pdf");
